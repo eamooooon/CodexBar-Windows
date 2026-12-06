@@ -1,4 +1,6 @@
+#if canImport(CoreFoundation)
 import CoreFoundation
+#endif
 import Foundation
 
 /// Allow-listed result of `cswap --switch-to <slot> --json` (schema v1).

@@ -525,7 +525,10 @@ public struct GeminiStatusProbe: Sendable {
         named executable: String,
         environment: [String: String]) -> String?
     {
-        guard let path = environment["PATH"] else { return nil }
+        guard let path = PlatformPath.pathValue(in: environment) else { return nil }
+        #if os(Windows)
+        return PlatformPath.findExecutable(executable, inPATH: path)
+        #else
         for directory in path.split(separator: ":") where !directory.isEmpty {
             let candidate = URL(fileURLWithPath: String(directory), isDirectory: true)
                 .appendingPathComponent(executable)
@@ -535,6 +538,7 @@ public struct GeminiStatusProbe: Sendable {
             }
         }
         return nil
+        #endif
     }
 
     private static func resolveGeminiPackageRootViaFnm(

@@ -102,12 +102,18 @@ public enum OpenCodexUsageParser {
         }
         defer { try? handle.close() }
 
+        #if os(Windows)
+        let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+        let fileIdentity = fileURL.standardizedFileURL.path
+        let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+        #else
         var status = stat()
         guard fstat(handle.fileDescriptor, &status) == 0 else {
             throw Self.posixError(errno, path: fileURL.path)
         }
         let fileIdentity = "\(status.st_dev):\(status.st_ino)"
         let size = Int64(status.st_size)
+        #endif
         let startOffset = max(0, offset)
         if startOffset > size {
             throw ChangedUnderReadError(path: fileURL.path)

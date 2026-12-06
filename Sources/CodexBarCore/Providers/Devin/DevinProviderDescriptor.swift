@@ -83,7 +83,7 @@ public enum DevinProviderDescriptor {
                 name: "devin",
                 versionDetector: nil,
                 browserSupportExemption: { _, environment, settings in
-                    #if os(Linux)
+                    #if os(Linux) || os(Windows)
                     settings?.devin?.cookieSource == .manual &&
                         DevinUsageFetcher.manualAuth(
                             from: settings?.devin?.bearerToken(environment: environment ?? [:])) != nil

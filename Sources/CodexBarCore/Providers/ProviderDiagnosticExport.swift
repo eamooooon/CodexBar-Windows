@@ -108,6 +108,8 @@ public enum ProviderDiagnosticPlatform {
         "macOS"
         #elseif os(Linux)
         "Linux"
+        #elseif os(Windows)
+        "Windows"
         #else
         "unknown"
         #endif

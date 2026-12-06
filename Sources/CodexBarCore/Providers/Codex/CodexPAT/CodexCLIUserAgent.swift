@@ -32,6 +32,8 @@ enum CodexCLIUserAgent {
         "Mac OS"
         #elseif os(Linux)
         "Linux"
+        #elseif os(Windows)
+        "Windows"
         #else
         "Darwin"
         #endif

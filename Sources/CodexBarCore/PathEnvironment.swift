@@ -368,7 +368,7 @@ public enum BinaryLocator {
     {
         // swiftlint:enable function_parameter_count
         // 1) Explicit override
-        if let override = env[overrideKey], fileManager.isExecutableFile(atPath: override) {
+        if let override = env[overrideKey], PlatformPath.isLaunchableFile(atPath: override, fileManager: fileManager) {
             return override
         }
 
@@ -384,10 +384,10 @@ public enum BinaryLocator {
         }
 
         // 3) Existing PATH
-        if let existingPATH = env["PATH"],
+        if let existingPATH = PlatformPath.pathValue(in: env),
            let pathHit = self.find(
                name,
-               in: existingPATH.split(separator: ":").map(String.init),
+               in: PlatformPath.split(existingPATH),
                fileManager: fileManager,
                launchCandidateFilter: launchCandidateFilter)
         {
@@ -433,8 +433,10 @@ public enum BinaryLocator {
         launchCandidateFilter: (String, FileManager) -> Bool = { _, _ in true }) -> String?
     {
         for path in paths where !path.isEmpty {
-            let candidate = "\(path.hasSuffix("/") ? String(path.dropLast()) : path)/\(binary)"
-            if fileManager.isExecutableFile(atPath: candidate), launchCandidateFilter(candidate, fileManager) {
+            for candidate in PlatformPath.executableCandidates(for: binary, in: path)
+                where PlatformPath.isLaunchableFile(atPath: candidate, fileManager: fileManager) &&
+                launchCandidateFilter(candidate, fileManager)
+            {
                 return candidate
             }
         }
@@ -728,6 +730,9 @@ public enum ShellCommandLocator {
         _ timeout: TimeInterval,
         _ fileManager: FileManager) -> String?
     {
+        #if os(Windows)
+        return nil
+        #else
         let text = self.runShellCapture(shell, timeout, "command -v \(tool)")?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard let text, !text.isEmpty else { return nil }
@@ -741,6 +746,7 @@ public enum ShellCommandLocator {
         }
 
         return nil
+        #endif
     }
 
     public static func resolveAlias(
@@ -750,6 +756,9 @@ public enum ShellCommandLocator {
         _ fileManager: FileManager,
         _ home: String) -> String?
     {
+        #if os(Windows)
+        return nil
+        #else
         let command = "alias \(tool) 2>/dev/null; type -a \(tool) 2>/dev/null"
         guard let text = self.runShellCapture(shell, timeout, command) else { return nil }
         let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -767,6 +776,7 @@ public enum ShellCommandLocator {
         }
 
         return nil
+        #endif
     }
 
     private static func makeCloseOnExecPipe() -> (read: Int32, write: Int32)? {
@@ -1039,13 +1049,15 @@ public enum PathBuilder {
             parts.append(contentsOf: loginPATH)
         }
 
-        if let existing = env["PATH"], !existing.isEmpty {
-            parts.append(contentsOf: existing.split(separator: ":").map(String.init))
+        if let existing = PlatformPath.pathValue(in: env), !existing.isEmpty {
+            parts.append(contentsOf: PlatformPath.split(existing))
         }
 
+        #if !os(Windows)
         if parts.isEmpty {
             parts.append(contentsOf: ["/usr/bin", "/bin", "/usr/sbin", "/sbin"])
         }
+        #endif
 
         var seen = Set<String>()
         let deduped = parts.compactMap { part -> String? in
@@ -1056,7 +1068,7 @@ public enum PathBuilder {
             return nil
         }
 
-        return deduped.joined(separator: ":")
+        return PlatformPath.join(deduped)
     }
 
     public static func debugSnapshot(
@@ -1073,7 +1085,7 @@ public enum PathBuilder {
         let codex = BinaryLocator.resolveCodexBinary(env: env, loginPATH: login, home: home)
         let claude = BinaryLocator.resolveClaudeBinary(env: env, loginPATH: login, home: home)
         let gemini = BinaryLocator.resolveGeminiBinary(env: env, loginPATH: login, home: home)
-        let loginString = login?.joined(separator: ":")
+        let loginString = login.map(PlatformPath.join)
         return PathDebugSnapshot(
             codexBinary: codex,
             claudeBinary: claude,
@@ -1100,6 +1112,10 @@ enum LoginShellPathCapturer {
         shell: String? = ProcessInfo.processInfo.environment["SHELL"],
         timeout: TimeInterval = Self.defaultTimeout) -> [String]?
     {
+        #if os(Windows)
+        // Windows has no login shell; GUI and console processes inherit the same user PATH.
+        return nil
+        #else
         let shellPath = (shell?.isEmpty == false) ? shell! : "/bin/zsh"
         let isCI = ["1", "true"].contains(ProcessInfo.processInfo.environment["CI"]?.lowercased())
         let marker = "__CODEXBAR_PATH__"
@@ -1128,6 +1144,7 @@ enum LoginShellPathCapturer {
         let value = extracted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }
         return value.split(separator: ":").map(String.init)
+        #endif
     }
 }
 

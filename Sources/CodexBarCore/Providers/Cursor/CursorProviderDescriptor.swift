@@ -98,7 +98,7 @@ public enum CursorProviderDescriptor {
                 versionDetector: nil,
                 supportsCostCommand: self.supportsCostCommand,
                 browserSupportExemption: { sourceMode, _, settings in
-                    #if os(Linux)
+                    #if os(Linux) || os(Windows)
                     guard settings?.cursor?.cookieSource != .off else { return false }
                     if settings?.cursor?.cookieSource == .manual {
                         return CookieHeaderNormalizer.normalize(settings?.cursor?.manualCookieHeader) != nil
@@ -112,7 +112,7 @@ public enum CursorProviderDescriptor {
     }
 
     private static var supportsCostCommand: Bool {
-        #if os(macOS)
+        #if os(macOS) || os(Windows)
         true
         #else
         false
@@ -151,7 +151,7 @@ public enum CursorProviderDescriptor {
     }
 
     private static var supportsTokenSnapshot: Bool {
-        #if os(macOS)
+        #if os(macOS) || os(Windows)
         true
         #else
         false

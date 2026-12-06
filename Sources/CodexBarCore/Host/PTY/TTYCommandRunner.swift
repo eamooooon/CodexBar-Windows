@@ -1201,6 +1201,10 @@ extension TTYCommandRunner {
     }
 
     private static func runWhich(_ tool: String) -> String? {
+        #if os(Windows)
+        let path = PathBuilder.effectivePATH(purposes: [.tty, .nodeTooling], env: ProcessInfo.processInfo.environment)
+        return PlatformPath.findExecutable(tool, inPATH: path)
+        #else
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/which")
         proc.arguments = [tool]
@@ -1221,6 +1225,7 @@ extension TTYCommandRunner {
             .trimmingCharacters(in: .whitespacesAndNewlines),
             !path.isEmpty else { return nil }
         return path
+        #endif
     }
 
     /// Uses login-shell PATH when available so TTY probes match the user's shell configuration.
@@ -1236,11 +1241,13 @@ extension TTYCommandRunner {
         home: String = NSHomeDirectory()) -> [String: String]
     {
         var env = baseEnv
-        env["PATH"] = PathBuilder.effectivePATH(
-            purposes: [.tty, .nodeTooling],
-            env: baseEnv,
-            loginPATH: loginPATH,
-            home: home)
+        PlatformPath.setPathValue(
+            PathBuilder.effectivePATH(
+                purposes: [.tty, .nodeTooling],
+                env: baseEnv,
+                loginPATH: loginPATH,
+                home: home),
+            in: &env)
         if env["HOME"]?.isEmpty ?? true {
             env["HOME"] = home
         }

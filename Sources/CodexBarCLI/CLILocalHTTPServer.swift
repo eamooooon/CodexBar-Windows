@@ -325,6 +325,11 @@ final class CLILocalHTTPServer: @unchecked Sendable {
         self.stateLock.unlock()
     }
 
+    #if os(Windows)
+    func run(onListening: @Sendable () -> Void = {}) async throws {
+        throw CLILocalHTTPServerUnsupportedError()
+    }
+    #else
     func run(onListening: @Sendable () -> Void = {}) async throws {
         ignoreSIGPIPE()
 
@@ -460,8 +465,10 @@ final class CLILocalHTTPServer: @unchecked Sendable {
         self.listeningFD = nil
         return true
     }
+    #endif
 }
 
+#if !os(Windows)
 private func handleClient(
     _ clientFD: Int32,
     allowedHosts: CLILocalHTTPAllowedHosts,
@@ -563,7 +570,15 @@ private func waitForReadable(_ fd: Int32, timeoutMilliseconds: Int32) -> Bool {
         return false
     }
 }
+#endif
 
+#if os(Windows)
+struct CLILocalHTTPServerUnsupportedError: LocalizedError {
+    var errorDescription: String? {
+        "codexbar serve is not available on Windows yet."
+    }
+}
+#else
 private func sendNoSignalFlags() -> Int32 {
     #if canImport(Darwin)
     0
@@ -591,3 +606,4 @@ private func closeSocket(_ fd: Int32) {
     Musl.close(fd)
     #endif
 }
+#endif

@@ -212,7 +212,8 @@ enum CodexLocalProjectUsageIndexer {
                     knownUSD: self.usd(fromNanos: bucket.costNanos) ?? 0,
                     unknownTokens: bucket.unknownCostTokens),
                 topModel: bucket.displayModel,
-                daily: self.dailyPoints(from: bucket.dailyTotals))
+                daily: self.dailyPoints(from: bucket.dailyTotals, models: bucket.modelDailyTotals),
+                parentSessionId: bucket.parentSessionId)
         }.sorted { lhs, rhs in
             self.sortSessions(lhs, rhs)
         }
@@ -408,6 +409,7 @@ extension CodexLocalProjectUsageIndexer {
         var total: CodexLocalUsageTotals
         var costNanos: Int64?
         var unknownCostTokens: Int
+        var parentSessionId: String? = nil
 
         var topModel: String? {
             CodexLocalProjectUsageIndexer.topModel(from: self.modelTotals)
@@ -422,6 +424,7 @@ extension CodexLocalProjectUsageIndexer {
         var sessionId: String?
         var cwd: String?
         var title: String?
+        var parentSessionId: String?
         var startedAt: Date?
         var latestActivity: Date?
     }
@@ -566,6 +569,7 @@ extension CodexLocalProjectUsageIndexer {
         }
         bucket.cwd = bucket.cwd ?? input.metadata.cwd
         bucket.title = input.metadata.title ?? bucket.title
+        bucket.parentSessionId = bucket.parentSessionId ?? input.metadata.parentSessionId
         bucket.catalogModel = input.catalogModel ?? bucket.catalogModel
         bucket.startedAt = self.earlier(bucket.startedAt, input.started)
         bucket.latestActivity = self.later(bucket.latestActivity, input.latest)
@@ -974,7 +978,8 @@ extension CodexLocalProjectUsageIndexer {
         return Metadata(
             sessionId: catalogEntry?.id ?? session?.sessionId ?? usage.sessionId,
             cwd: catalogEntry?.cwd ?? session?.cwd,
-            title: catalogEntry?.title ?? catalogEntry?.preview ?? session?.title,
+            title: catalogEntry?.name ?? catalogEntry?.title ?? catalogEntry?.preview ?? session?.title,
+            parentSessionId: catalogEntry?.parentThreadId,
             startedAt: self.date(fromUnixMilliseconds: catalogEntry?.createdAtUnixMs ?? session?.startedAtUnixMs),
             latestActivity: self
                 .date(fromUnixMilliseconds: catalogEntry?.updatedAtUnixMs ?? session?.latestActivityUnixMs))
@@ -1015,14 +1020,31 @@ extension CodexLocalProjectUsageIndexer {
         }
     }
 
-    fileprivate static func dailyPoints(from totals: [String: DailyTotals]) -> [CodexLocalUsageDailyPoint] {
-        totals.sorted { $0.key < $1.key }.map {
+    fileprivate static func dailyPoints(
+        from totals: [String: DailyTotals],
+        models: [String: [String: ModelDailyTotals]]? = nil) -> [CodexLocalUsageDailyPoint]
+    {
+        totals.sorted { $0.key < $1.key }.map { day, value in
             CodexLocalUsageDailyPoint(
-                day: $0.key,
-                totalTokens: $0.value.totalTokens,
-                cachedInputTokens: $0.value.cachedInputTokens,
-                estimatedCostUSD: self.usd(fromNanos: $0.value.costNanos))
+                day: day,
+                totalTokens: value.totalTokens,
+                cachedInputTokens: value.cachedInputTokens,
+                estimatedCostUSD: self.usd(fromNanos: value.costNanos),
+                models: models.map { self.dailyModels(from: $0[day] ?? [:]) })
         }
+    }
+
+    fileprivate static func dailyModels(from totals: [String: ModelDailyTotals]) -> [CodexLocalUsageDailyModel] {
+        totals.map { model, value in
+            CodexLocalUsageDailyModel(
+                model: model,
+                totalTokens: value.inputTokens + value.outputTokens,
+                inputTokens: value.inputTokens,
+                cachedInputTokens: value.cachedInputTokens,
+                estimatedCostUSD: self.usd(fromNanos: value.costNanos))
+        }
+        .filter { $0.totalTokens > 0 }
+        .sorted { ($0.estimatedCostUSD ?? 0, $0.totalTokens) > ($1.estimatedCostUSD ?? 0, $1.totalTokens) }
     }
 
     fileprivate static func modelBreakdowns(from modelTotals: [String: ModelTotals])

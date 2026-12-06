@@ -28,6 +28,10 @@ enum CodexBarCLI {
             #endif
         }
         self.configureLinuxTimeZoneIfNeeded()
+        #if os(Windows)
+        WindowsTimeZone.applyToProcessEnvironment()
+        WindowsSystemProxy.applyToProcessEnvironment()
+        #endif
 
         let rawArgv = Array(CommandLine.arguments.dropFirst())
         let argv = Self.effectiveArgv(rawArgv)
@@ -54,6 +58,8 @@ enum CodexBarCLI {
                 await self.runUsageDisplay(path: invocation.path, values: invocation.parsedValues)
             case ["cost"]:
                 await self.runCost(invocation.parsedValues)
+            case ["local-usage"]:
+                await self.runLocalUsage(invocation.parsedValues)
             case ["sessions", "list"]:
                 await self.runSessions(invocation.parsedValues)
             case ["sessions", "focus"]:
@@ -171,6 +177,8 @@ enum CodexBarCLI {
         let configDumpSignature = CommandSignature.describe(ConfigDumpOptions()).flattened()
         let configProviderToggleSignature = CommandSignature.describe(ConfigProviderToggleOptions()).flattened()
         let configSetAPIKeySignature = CommandSignature.describe(ConfigSetAPIKeyOptions()).flattened()
+        let configSetCookieSignature = CommandSignature.describe(ConfigSetCookieOptions()).flattened()
+        let configSetAccentSignature = CommandSignature.describe(ConfigSetAccentOptions()).flattened()
         let cacheSignature = CommandSignature.describe(CacheOptions()).flattened()
         let diagnoseSignature = CommandSignature.describe(DiagnoseOptions()).flattened()
         let guardSignature = CommandSignature.describe(GuardOptions()).flattened()
@@ -196,6 +204,11 @@ enum CodexBarCLI {
                 abstract: "Print local cost usage as text or JSON",
                 discussion: nil,
                 signature: costSignature),
+            CommandDescriptor(
+                name: "local-usage",
+                abstract: "Print the local Codex project/session usage index",
+                discussion: nil,
+                signature: CommandSignature.describe(LocalUsageOptions()).flattened()),
             CommandDescriptor(
                 name: "sessions",
                 abstract: "List live Codex, Claude Code, pi, and OMP sessions",
@@ -242,6 +255,11 @@ enum CodexBarCLI {
                         discussion: nil,
                         signature: configSignature),
                     CommandDescriptor(
+                        name: "catalog",
+                        abstract: "List provider metadata for desktop frontends",
+                        discussion: nil,
+                        signature: configSignature),
+                    CommandDescriptor(
                         name: "enable",
                         abstract: "Enable a provider",
                         discussion: nil,
@@ -256,6 +274,16 @@ enum CodexBarCLI {
                         abstract: "Store a provider API key",
                         discussion: nil,
                         signature: configSetAPIKeySignature),
+                    CommandDescriptor(
+                        name: "set-cookie",
+                        abstract: "Store a manual provider cookie header",
+                        discussion: nil,
+                        signature: configSetCookieSignature),
+                    CommandDescriptor(
+                        name: "set-accent",
+                        abstract: "Set or reset a provider's accent color",
+                        discussion: nil,
+                        signature: configSetAccentSignature),
                     Self.preferencesCommandDescriptor(),
                 ],
                 defaultSubcommandName: "validate"),

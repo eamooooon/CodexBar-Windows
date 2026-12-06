@@ -56,6 +56,10 @@ struct CodexThreadCatalogEntry: Sendable, Equatable {
     let createdAtUnixMs: Int64?
     let updatedAtUnixMs: Int64?
     let archived: Bool
+    /// User-assigned thread name (Codex "rename"); preferred over the first-message `title`.
+    var name: String? = nil
+    /// Set for subagent threads spawned by another thread (`source.subagent.thread_spawn.parent_thread_id`).
+    var parentThreadId: String? = nil
 }
 
 enum CodexThreadCatalogReader {
@@ -105,7 +109,7 @@ enum CodexThreadCatalogReader {
                 databaseURL: url,
                 completeness: .unavailable(.incompatible))
         }
-        guard let entries = self.readEntries(db) else {
+        guard var entries = self.readEntries(db) else {
             let code = sqlite3_errcode(db)
             let failure: CodexThreadCatalogFailure = code == SQLITE_BUSY || code == SQLITE_LOCKED
                 ? .locked
@@ -115,7 +119,16 @@ enum CodexThreadCatalogReader {
                 databaseURL: url,
                 completeness: .unavailable(failure))
         }
-        let fingerprint = self.fingerprint(databaseURL: url, db: db)
+        let indexURL = self.sessionIndexURL(databaseURL: url)
+        let extras = self.readNamesAndSources(db)
+        let indexedNames = self.readSessionIndexNames(url: indexURL)
+        entries = entries.map { entry in
+            var entry = entry
+            entry.name = indexedNames[entry.id] ?? extras[entry.id]?.name
+            entry.parentThreadId = extras[entry.id]?.parentThreadId
+            return entry
+        }
+        let fingerprint = self.fingerprint(databaseURL: url, db: db) + "|" + self.fileStamp(indexURL, label: "index")
         let catalog = CodexThreadCatalog(
             entriesById: Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) }),
             entriesByRolloutPath: Dictionary(uniqueKeysWithValues: entries.map {
@@ -190,6 +203,60 @@ enum CodexThreadCatalogReader {
         return entries
     }
 
+    /// `name` and `source` arrived in later Codex schemas, so they are read separately and best-effort.
+    private static func readNamesAndSources(_ db: OpaquePointer?) -> [String: (name: String?, parentThreadId: String?)] {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "SELECT id, name, source FROM threads", -1, &stmt, nil) == SQLITE_OK else {
+            return [:]
+        }
+        defer { sqlite3_finalize(stmt) }
+        var result: [String: (name: String?, parentThreadId: String?)] = [:]
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let id = self.text(stmt, 0) else { continue }
+            result[id] = (self.nonEmptyText(stmt, 1), self.parentThreadId(source: self.text(stmt, 2)))
+        }
+        return result
+    }
+
+    static func parentThreadId(source: String?) -> String? {
+        guard let source, source.hasPrefix("{"),
+              let object = try? JSONSerialization.jsonObject(with: Data(source.utf8)) as? [String: Any],
+              let subagent = object["subagent"] as? [String: Any],
+              let spawn = subagent["thread_spawn"] as? [String: Any],
+              let parent = spawn["parent_thread_id"] as? String,
+              !parent.isEmpty
+        else { return nil }
+        return parent
+    }
+    #endif
+
+    private static func sessionIndexURL(databaseURL: URL) -> URL {
+        databaseURL.deletingLastPathComponent().appendingPathComponent("session_index.jsonl")
+    }
+
+    /// Codex records renames as appended `{"id","thread_name","updated_at"}` lines; the last one wins.
+    static func readSessionIndexNames(url: URL) -> [String: String] {
+        guard let data = try? Data(contentsOf: url) else { return [:] }
+        var names: [String: String] = [:]
+        for line in data.split(separator: UInt8(ascii: "\n")) where !line.isEmpty {
+            guard let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  let id = object["id"] as? String,
+                  let name = (object["thread_name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty
+            else { continue }
+            names[id] = name
+        }
+        return names
+    }
+
+    private static func fileStamp(_ url: URL, label: String) -> String {
+        let attributes = (try? FileManager.default.attributesOfItem(atPath: url.path)) ?? [:]
+        let size = (attributes[.size] as? NSNumber)?.int64Value ?? -1
+        let mtime = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? -1
+        return "\(label)Size=\(size)|\(label)Mtime=\(Int64(mtime * 1000))"
+    }
+
+    #if canImport(SQLite3) || canImport(CSQLite3)
     private static func fingerprint(databaseURL: URL, db: OpaquePointer?) -> String {
         let attributes = (try? FileManager.default.attributesOfItem(atPath: databaseURL.path)) ?? [:]
         let size = (attributes[.size] as? NSNumber)?.int64Value ?? -1

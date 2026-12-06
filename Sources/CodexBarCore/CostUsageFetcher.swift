@@ -494,7 +494,7 @@ public struct CostUsageFetcher: Sendable {
                     costProvenance: .vendorMetered)
             }
 
-            #if os(macOS)
+            #if os(macOS) || os(Windows)
             // Provider-specific by design: Cursor retries failed web cost queries against local CSV history.
             if provider == .cursor {
                 remoteSnapshot = try await self.loadCursorTokenSnapshot(
@@ -1510,7 +1510,7 @@ public struct CostUsageFetcher: Sendable {
             environment: environment)
     }
 
-    #if os(macOS)
+    #if os(macOS) || os(Windows)
     /// Fetch Cursor's per-day token-cost plus its Cursor-metered total via the cookie-authenticated
     /// dashboard API, reusing the same session resolution as the Cursor status probe. Like Codex and
     /// Claude, the report covers the rolling `historyDays` window and the session line is tied to the

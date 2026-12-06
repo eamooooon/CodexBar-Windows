@@ -54,7 +54,7 @@ actor CostUsageStore {
     private final class SQLiteConnection: @unchecked Sendable {
         private(set) var handle: OpaquePointer?
         let identity: DatabaseIdentity?
-        let generation = UUID()
+        let generation = Foundation.UUID()
 
         init(handle: OpaquePointer, identity: DatabaseIdentity?) {
             self.handle = handle
@@ -160,7 +160,7 @@ actor CostUsageStore {
     private let busyTimeoutMilliseconds: Int32
     private var connection: SQLiteConnection?
     var requiresReadReopen = false
-    private var failureGeneration = UUID()
+    private var failureGeneration = Foundation.UUID()
     var retainedCodexBaseline: RetainedCodexBaseline?
     var retainedCodexRead: RetainedCodexRead?
     var retainedCodexScan: CodexDecodedBaseline?
@@ -430,7 +430,7 @@ extension CostUsageStore {
         self.retainedCodexBaseline = nil
         self.retainedCodexRead = nil
         self.retainedCodexScan = nil
-        self.failureGeneration = UUID()
+        self.failureGeneration = Foundation.UUID()
         guard let handle = self.connection?.handle else { return }
         if sqlite3_get_autocommit(handle) == 0,
            sqlite3_exec(handle, "ROLLBACK", nil, nil, nil) != SQLITE_OK
@@ -446,8 +446,8 @@ extension CostUsageStore {
     }
 
     struct DatabaseStamp: Equatable {
-        var generation: UUID
-        var failureGeneration: UUID
+        var generation: Foundation.UUID
+        var failureGeneration: Foundation.UUID
         var identity: DatabaseIdentity
         var dataVersion: Int64
         var totalChanges: Int64
@@ -457,18 +457,38 @@ extension CostUsageStore {
     }
 
     private static func databaseIdentity(at url: URL) -> DatabaseIdentity? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let device = attributes[.systemNumber] as? NSNumber,
-              let inode = attributes[.systemFileNumber] as? NSNumber else { return nil }
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        guard let device = attributes[.systemNumber] as? NSNumber,
+              let inode = attributes[.systemFileNumber] as? NSNumber
+        else {
+            #if os(Windows)
+            // Windows cannot replace a file SQLite holds open, so the path identifies the database.
+            var hash: UInt64 = 0xCBF2_9CE4_8422_2325
+            for byte in url.standardizedFileURL.path.lowercased().utf8 {
+                hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01B3
+            }
+            return DatabaseIdentity(device: 0, inode: hash)
+            #else
+            return nil
+            #endif
+        }
         return DatabaseIdentity(device: device.uint64Value, inode: inode.uint64Value)
     }
 
     private func connectionMatchesPath(_ database: OpaquePointer) throws -> Bool {
         var moved: Int32 = 0
         // Path attributes alone cannot identify the file held by SQLite after replacement.
-        guard sqlite3_file_control(database, "main", SQLITE_FCNTL_HAS_MOVED, &moved) == SQLITE_OK else {
+        let control = sqlite3_file_control(database, "main", SQLITE_FCNTL_HAS_MOVED, &moved)
+        #if os(Windows)
+        // The win32 VFS does not implement SQLITE_FCNTL_HAS_MOVED.
+        guard control == SQLITE_OK || control == SQLITE_NOTFOUND else {
             throw StoreError.sqlite(SQLITE_IOERR)
         }
+        #else
+        guard control == SQLITE_OK else {
+            throw StoreError.sqlite(SQLITE_IOERR)
+        }
+        #endif
         guard moved == 0, let identity = self.connection?.identity else { return false }
         return identity == Self.databaseIdentity(at: self.databaseURL)
     }
@@ -523,7 +543,7 @@ extension CostUsageStore {
             self.retainedCodexBaseline = nil
             self.retainedCodexRead = nil
             self.retainedCodexScan = nil
-            self.failureGeneration = UUID()
+            self.failureGeneration = Foundation.UUID()
             throw error
         }
     }

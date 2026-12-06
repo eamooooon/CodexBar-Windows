@@ -144,6 +144,8 @@ public enum KimiSettingsReader {
         "macOS"
         #elseif os(Linux)
         "Linux"
+        #elseif os(Windows)
+        "Windows"
         #else
         "unknown"
         #endif

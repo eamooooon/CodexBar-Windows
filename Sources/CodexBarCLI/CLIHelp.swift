@@ -273,6 +273,7 @@ extension CodexBarCLI {
           codexbar config preferences export [--file <preferences.json>]
           codexbar config preferences import --file <preferences.json> [--json]
           codexbar config providers [--format text|json] [--json] [--json-only] [--pretty]
+          codexbar config catalog [--format text|json] [--json] [--json-only] [--pretty]
           codexbar config enable --provider <name> [--format text|json] [--json] [--json-only] [--pretty]
           codexbar config disable --provider <name> [--format text|json] [--json] [--json-only] [--pretty]
           codexbar config set-api-key --provider <name> (--api-key <key>|--stdin)
@@ -280,6 +281,8 @@ extension CodexBarCLI {
                                     [--organization-id <org>] [--workspace-id <project>]
                                     [--no-enable]
                                     [--format text|json] [--json] [--json-only] [--pretty]
+          codexbar config set-cookie --provider <name> (--cookie-header <header>|--stdin) [--no-enable]
+          codexbar config set-accent --provider <name> (--color <#RRGGBB>|--reset)
 
         Description:
           Validate or print the CodexBar config file (default: validate).
@@ -493,6 +496,8 @@ extension CodexBarCLI {
           codexbar config enable --provider <name>
           codexbar config disable --provider <name>
           codexbar config set-api-key --provider <name> (--api-key <key>|--stdin)
+          codexbar config set-cookie --provider <name> (--cookie-header <header>|--stdin) [--no-enable]
+          codexbar config set-accent --provider <name> (--color <#RRGGBB>|--reset)
           codexbar config set-api-key --provider zai --stdin --usage-scope team
                                    --organization-id <org> --workspace-id <project>
           codexbar hooks <list|enable|disable> [--format text|json] [--pretty]

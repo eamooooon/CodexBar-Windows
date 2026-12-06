@@ -386,6 +386,8 @@ public struct CodexLocalSessionUsage: Sendable, Codable, Identifiable, Equatable
     public let costEstimate: CodexLocalCostEstimate
     public let topModel: String?
     public let daily: [CodexLocalUsageDailyPoint]
+    /// The thread that spawned this one when it is a Codex subagent.
+    public var parentSessionId: String?
 
     public init(
         id: String,
@@ -432,7 +434,8 @@ public struct CodexLocalSessionUsage: Sendable, Codable, Identifiable, Equatable
         totals: CodexLocalUsageTotals,
         costEstimate: CodexLocalCostEstimate,
         topModel: String?,
-        daily: [CodexLocalUsageDailyPoint] = [])
+        daily: [CodexLocalUsageDailyPoint] = [],
+        parentSessionId: String? = nil)
     {
         self.id = id
         self.projectId = projectId
@@ -444,6 +447,7 @@ public struct CodexLocalSessionUsage: Sendable, Codable, Identifiable, Equatable
         self.costEstimate = costEstimate
         self.topModel = topModel
         self.daily = daily
+        self.parentSessionId = parentSessionId
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -459,12 +463,14 @@ public struct CodexLocalSessionUsage: Sendable, Codable, Identifiable, Equatable
         case hasUnknownCost
         case topModel
         case daily
+        case parentSessionId
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decode(String.self, forKey: .id)
         self.projectId = try container.decode(String.self, forKey: .projectId)
+        self.parentSessionId = try container.decodeIfPresent(String.self, forKey: .parentSessionId)
         self.displayTitle = try container.decode(String.self, forKey: .displayTitle)
         self.cwd = try container.decodeIfPresent(String.self, forKey: .cwd)
         self.startedAt = try container.decodeIfPresent(Date.self, forKey: .startedAt)
@@ -491,6 +497,7 @@ public struct CodexLocalSessionUsage: Sendable, Codable, Identifiable, Equatable
         try container.encode(self.costEstimate, forKey: .costEstimate)
         try container.encodeIfPresent(self.topModel, forKey: .topModel)
         try container.encode(self.daily, forKey: .daily)
+        try container.encodeIfPresent(self.parentSessionId, forKey: .parentSessionId)
     }
 }
 
@@ -506,7 +513,8 @@ extension CodexLocalSessionUsage {
             totals: self.totals,
             costEstimate: self.costEstimate,
             topModel: self.topModel,
-            daily: self.daily)
+            daily: self.daily,
+            parentSessionId: self.parentSessionId)
     }
 }
 
@@ -638,17 +646,21 @@ public struct CodexLocalUsageDailyPoint: Sendable, Codable, Identifiable, Equata
     public let totalTokens: Int
     public let cachedInputTokens: Int?
     public let estimatedCostUSD: Double?
+    /// Per-model split of this day; only session points carry it.
+    public let models: [CodexLocalUsageDailyModel]?
 
     public init(
         day: String,
         totalTokens: Int,
         cachedInputTokens: Int? = nil,
-        estimatedCostUSD: Double?)
+        estimatedCostUSD: Double?,
+        models: [CodexLocalUsageDailyModel]? = nil)
     {
         self.day = day
         self.totalTokens = totalTokens
         self.cachedInputTokens = cachedInputTokens
         self.estimatedCostUSD = estimatedCostUSD
+        self.models = models
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -656,6 +668,7 @@ public struct CodexLocalUsageDailyPoint: Sendable, Codable, Identifiable, Equata
         case totalTokens
         case cachedInputTokens
         case estimatedCostUSD
+        case models
     }
 
     public init(from decoder: Decoder) throws {
@@ -664,6 +677,7 @@ public struct CodexLocalUsageDailyPoint: Sendable, Codable, Identifiable, Equata
         self.totalTokens = try container.decode(Int.self, forKey: .totalTokens)
         self.cachedInputTokens = try container.decodeIfPresent(Int.self, forKey: .cachedInputTokens)
         self.estimatedCostUSD = try container.decodeIfPresent(Double.self, forKey: .estimatedCostUSD)
+        self.models = try container.decodeIfPresent([CodexLocalUsageDailyModel].self, forKey: .models)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -672,5 +686,22 @@ public struct CodexLocalUsageDailyPoint: Sendable, Codable, Identifiable, Equata
         try container.encode(self.totalTokens, forKey: .totalTokens)
         try container.encodeIfPresent(self.cachedInputTokens, forKey: .cachedInputTokens)
         try container.encodeIfPresent(self.estimatedCostUSD, forKey: .estimatedCostUSD)
+        try container.encodeIfPresent(self.models, forKey: .models)
+    }
+}
+
+public struct CodexLocalUsageDailyModel: Sendable, Codable, Equatable {
+    public let model: String
+    public let totalTokens: Int
+    public let inputTokens: Int?
+    public let cachedInputTokens: Int
+    public let estimatedCostUSD: Double?
+
+    public init(model: String, totalTokens: Int, inputTokens: Int?, cachedInputTokens: Int, estimatedCostUSD: Double?) {
+        self.model = model
+        self.totalTokens = totalTokens
+        self.inputTokens = inputTokens
+        self.cachedInputTokens = cachedInputTokens
+        self.estimatedCostUSD = estimatedCostUSD
     }
 }

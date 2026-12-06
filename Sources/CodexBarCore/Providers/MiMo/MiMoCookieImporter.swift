@@ -1,4 +1,6 @@
+#if canImport(CoreFoundation)
 import CoreFoundation
+#endif
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking

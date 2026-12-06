@@ -68,9 +68,7 @@ package enum CredentialFileWriter {
             #endif
 
             // Atomic publish: rename(2) replaces any existing destination in one step.
-            let renamed = staged.path.withCString { src in
-                url.path.withCString { dst in rename(src, dst) }
-            }
+            let renamed = replaceFileAtomically(staged.path, url.path)
             guard renamed == 0 else { throw Self.posixError(errno, path: url.path) }
         } catch {
             if handleOpen { try? handle.close() }

@@ -15,12 +15,18 @@ extension CodexBarCLI {
             self.runConfigDump(values)
         case ["config", "providers"]:
             self.runConfigProviders(values)
+        case ["config", "catalog"]:
+            self.runConfigCatalog(values)
         case ["config", "enable"]:
             self.runConfigSetProviderEnabled(values, enabled: true)
         case ["config", "disable"]:
             self.runConfigSetProviderEnabled(values, enabled: false)
         case ["config", "set-api-key"]:
             self.runConfigSetAPIKey(values)
+        case ["config", "set-cookie"]:
+            self.runConfigSetCookie(values)
+        case ["config", "set-accent"]:
+            self.runConfigSetAccent(values)
         default:
             self.exit(
                 code: .failure,
@@ -87,6 +93,65 @@ extension CodexBarCLI {
         }
 
         Self.exit(code: .success, output: output, kind: .config)
+    }
+
+    static func runConfigCatalog(_ values: ParsedValues) {
+        let output = CLIOutputPreferences.from(values: values)
+        let config = Self.loadConfig(output: output)
+        let entries = Self.configProviderCatalog(config)
+
+        switch output.format {
+        case .text:
+            for entry in entries {
+                let state = entry.enabled ? "enabled" : "disabled"
+                print("\(entry.provider): \(state) \(entry.color) (\(entry.displayName))")
+            }
+        case .json:
+            Self.printJSON(entries, pretty: output.pretty)
+        }
+
+        Self.exit(code: .success, output: output, kind: .config)
+    }
+
+    static func configProviderCatalog(_ config: CodexBarConfig) -> [ConfigProviderCatalogEntry] {
+        config.normalized().providers.compactMap { providerConfig in
+            guard let provider = providerConfig.id.firstPartyProvider else { return nil }
+            let descriptor = ProviderDescriptorRegistry.descriptor(for: provider)
+            let meta = descriptor.metadata
+            let apiKey = providerConfig.apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let web = Self.webSourceSupport(provider: provider, config: config)
+            let accentOverride = providerConfig.accentColor.flatMap { ProviderColor(hexString: $0) }
+            return ConfigProviderCatalogEntry(
+                provider: provider.rawValue,
+                cliName: meta.cliName,
+                displayName: meta.displayName,
+                shortDisplayName: meta.shortDisplayName,
+                enabled: providerConfig.enabled ?? meta.defaultEnabled,
+                defaultEnabled: meta.defaultEnabled,
+                color: (accentOverride ?? descriptor.branding.color).hexString,
+                defaultColor: descriptor.branding.color.hexString,
+                accentColorOverridden: accentOverride != nil,
+                progressUsesBrandColor: descriptor.branding.progressColorStyle == .brand,
+                iconResourceName: descriptor.branding.iconResourceName,
+                sessionLabel: meta.sessionLabel,
+                weeklyLabel: meta.weeklyLabel,
+                opusLabel: meta.opusLabel,
+                supportsOpus: meta.supportsOpus,
+                supportsCredits: meta.supportsCredits,
+                supportsTokenCost: descriptor.tokenCost.supportsTokenCost,
+                supportsAPIKey: ProviderConfigEnvironment.supportsAPIKeyOverride(for: provider),
+                apiKeyConfigured: !apiKey.isEmpty,
+                webSourceBlocked: web.blocked,
+                manualCookieSupported: web.manualCookieUnlocks,
+                manualCookieConfigured: providerConfig.cookieSource == .manual &&
+                    CookieHeaderNormalizer.normalize(providerConfig.cookieHeader) != nil,
+                usesAccountFallback: meta.usesAccountFallback,
+                dashboardURL: meta.dashboardURL,
+                subscriptionDashboardURL: meta.subscriptionDashboardURL,
+                statusPageURL: meta.statusPageURL,
+                statusLinkURL: meta.statusLinkURL,
+                changelogURL: meta.changelogURL)
+        }
     }
 
     static func runConfigSetProviderEnabled(_ values: ParsedValues, enabled: Bool) {
@@ -210,6 +275,146 @@ extension CodexBarCLI {
         }
 
         Self.exit(code: .success, output: output, kind: .config)
+    }
+
+    /// Stores a manual cookie header (cookie source "Manual"), the credential path for web providers on
+    /// platforms without browser cookie import.
+    static func runConfigSetCookie(_ values: ParsedValues) {
+        let output = CLIOutputPreferences.from(values: values)
+        guard let rawProvider = values.options["provider"]?.last,
+              let provider = ProviderDescriptorRegistry.cliNameMap[rawProvider.lowercased()]
+        else {
+            Self.exit(
+                code: .failure,
+                message: "Unknown or missing provider. Use --provider <name>.",
+                output: output,
+                kind: .args)
+        }
+        let rawHeader: String? = if values.flags.contains("stdin") {
+            String(data: FileHandle.standardInput.readDataToEndOfFile(), encoding: .utf8)
+        } else {
+            values.options["cookieHeader"]?.last
+        }
+        guard let header = CookieHeaderNormalizer.normalize(rawHeader) else {
+            Self.exit(
+                code: .failure,
+                message: "Missing cookie header. Pass --cookie-header <header> or pipe it with --stdin.",
+                output: output,
+                kind: .args)
+        }
+
+        let store = CodexBarConfigStore()
+        var config = Self.loadConfig(output: output).normalized()
+        var providerConfig = config.providerConfig(for: provider.instanceID) ?? ProviderConfig(id: provider.instanceID)
+        providerConfig.cookieSource = .manual
+        providerConfig.cookieHeader = header
+        if !values.flags.contains("noEnable") {
+            providerConfig.enabled = true
+        }
+        config.setProviderConfig(providerConfig)
+        do {
+            try store.save(config)
+        } catch {
+            Self.exit(code: .failure, message: error.localizedDescription, output: output, kind: .config)
+        }
+
+        let result = ConfigSetAPIKeyResult(
+            provider: provider.rawValue,
+            enabled: providerConfig.enabled ?? false,
+            configPath: store.fileURL.path)
+        switch output.format {
+        case .text:
+            print("Config: stored cookie header for \(provider.rawValue)")
+        case .json:
+            Self.printJSON(result, pretty: output.pretty)
+        }
+        Self.exit(code: .success, output: output, kind: .config)
+    }
+
+    /// Sets or clears a provider's accent color override (`providers[].accentColor`, same as the Mac Settings
+    /// accent field). Clearing restores the shipped brand color.
+    static func runConfigSetAccent(_ values: ParsedValues) {
+        let output = CLIOutputPreferences.from(values: values)
+        guard let rawProvider = values.options["provider"]?.last,
+              let provider = ProviderDescriptorRegistry.cliNameMap[rawProvider.lowercased()]
+        else {
+            Self.exit(
+                code: .failure,
+                message: "Unknown or missing provider. Use --provider <name>.",
+                output: output,
+                kind: .args)
+        }
+        let reset = values.flags.contains("reset")
+        let color = values.options["color"]?.last.flatMap { ProviderColor(hexString: $0) }
+        guard reset || color != nil else {
+            Self.exit(
+                code: .failure,
+                message: "Pass --color #RRGGBB or --reset.",
+                output: output,
+                kind: .args)
+        }
+
+        let store = CodexBarConfigStore()
+        var config = Self.loadConfig(output: output).normalized()
+        var providerConfig = config.providerConfig(for: provider.instanceID) ?? ProviderConfig(id: provider.instanceID)
+        providerConfig.accentColor = reset ? nil : color?.hexString
+        config.setProviderConfig(providerConfig)
+        do {
+            try store.save(config)
+        } catch {
+            Self.exit(code: .failure, message: error.localizedDescription, output: output, kind: .config)
+        }
+
+        let resolved = (reset ? nil : color) ?? ProviderDescriptorRegistry.descriptor(for: provider).branding.color
+        switch output.format {
+        case .text:
+            print("Config: \(provider.rawValue) accent \(resolved.hexString)\(reset ? " (default)" : "")")
+        case .json:
+            Self.printJSON(
+                ConfigSetAccentResult(provider: provider.rawValue, color: resolved.hexString, overridden: !reset),
+                pretty: output.pretty)
+        }
+        Self.exit(code: .success, output: output, kind: .config)
+    }
+
+    /// Whether web sources are blocked on this platform for the current config, and whether a manual
+    /// cookie header would unblock them (`browserSupportExemption` with cookie source Manual).
+    static func webSourceSupport(
+        provider: UsageProvider,
+        config: CodexBarConfig) -> (blocked: Bool, manualCookieUnlocks: Bool)
+    {
+        #if os(macOS)
+        return (false, false)
+        #else
+        func requiresWeb(_ config: CodexBarConfig) -> Bool {
+            guard let context = try? TokenAccountCLIContext(
+                selection: TokenAccountCLISelection(label: nil, index: nil, allAccounts: false),
+                config: config,
+                verbose: false)
+            else { return false }
+            let mode = context.effectiveSourceMode(
+                base: context.preferredSourceMode(for: provider),
+                provider: provider,
+                account: nil)
+            return Self.sourceModeRequiresWebSupport(
+                mode,
+                provider: provider,
+                environment: context.environment(
+                    base: ProcessInfo.processInfo.environment,
+                    provider: provider,
+                    account: nil),
+                settings: context.settingsSnapshot(for: provider, account: nil))
+        }
+        let blocked = requiresWeb(config)
+        var manual = config.normalized()
+        var providerConfig = manual.providerConfig(for: provider.instanceID) ?? ProviderConfig(id: provider.instanceID)
+        providerConfig.cookieSource = .manual
+        providerConfig.cookieHeader = "codexbar_probe=1"
+        manual.setProviderConfig(providerConfig)
+        let manualUnblocks = !requiresWeb(manual)
+        let usesManual = config.providerConfig(for: provider.instanceID)?.cookieSource == .manual
+        return (blocked, (blocked || usesManual) && manualUnblocks)
+        #endif
     }
 
     static func resolveConfigAPIKeyInput(apiKey: String?, readFromStdin: Bool) throws -> String {
@@ -409,6 +614,43 @@ struct ConfigSetAPIKeyOptions: CommanderParsable {
     var workspaceId: String?
 }
 
+struct ConfigSetCookieOptions: CommanderParsable {
+    @OptionGroup
+    var common: CLICommonOptions
+
+    @Option(name: .long("provider"), help: ProviderHelp.optionHelp)
+    var provider: String?
+
+    @Option(name: .long("cookie-header"), help: "Cookie header copied from the provider's website")
+    var cookieHeader: String?
+
+    @Flag(name: .long("stdin"), help: "Read the cookie header from stdin")
+    var stdin: Bool = false
+
+    @Flag(name: .long("no-enable"), help: "Store the cookie without enabling the provider")
+    var noEnable: Bool = false
+}
+
+struct ConfigSetAccentOptions: CommanderParsable {
+    @OptionGroup
+    var common: CLICommonOptions
+
+    @Option(name: .long("provider"), help: ProviderHelp.optionHelp)
+    var provider: String?
+
+    @Option(name: .long("color"), help: "Accent color as #RRGGBB")
+    var color: String?
+
+    @Flag(name: .long("reset"), help: "Restore the provider's default color")
+    var reset: Bool = false
+}
+
+private struct ConfigSetAccentResult: Encodable {
+    let provider: String
+    let color: String
+    let overridden: Bool
+}
+
 struct ConfigProviderToggleOptions: CommanderParsable {
     @OptionGroup
     var common: CLICommonOptions
@@ -428,6 +670,38 @@ struct ConfigProviderStatusResult: Encodable, Equatable {
     let displayName: String
     let enabled: Bool
     let defaultEnabled: Bool
+}
+
+struct ConfigProviderCatalogEntry: Encodable, Equatable {
+    let provider: String
+    let cliName: String
+    let displayName: String
+    let shortDisplayName: String
+    let enabled: Bool
+    let defaultEnabled: Bool
+    /// Resolved accent: the config override when set, otherwise the shipped brand color.
+    let color: String
+    let defaultColor: String
+    let accentColorOverridden: Bool
+    let progressUsesBrandColor: Bool
+    let iconResourceName: String
+    let sessionLabel: String
+    let weeklyLabel: String
+    let opusLabel: String?
+    let supportsOpus: Bool
+    let supportsCredits: Bool
+    let supportsTokenCost: Bool
+    let supportsAPIKey: Bool
+    let apiKeyConfigured: Bool
+    let webSourceBlocked: Bool
+    let manualCookieSupported: Bool
+    let manualCookieConfigured: Bool
+    let usesAccountFallback: Bool
+    let dashboardURL: String?
+    let subscriptionDashboardURL: String?
+    let statusPageURL: String?
+    let statusLinkURL: String?
+    let changelogURL: String?
 }
 
 private struct ConfigProviderToggleResult: Encodable {

@@ -356,6 +356,9 @@ package final class SpawnedProcessGroup: @unchecked Sendable {
         stdoutPipe: Pipe,
         stderrPipe: Pipe) throws -> SpawnedProcessGroup
     {
+        #if os(Windows)
+        throw LaunchError.spawnFailed("process groups are not supported on Windows")
+        #else
         #if canImport(Darwin)
         var fileActions: posix_spawn_file_actions_t?
         #else
@@ -448,6 +451,7 @@ package final class SpawnedProcessGroup: @unchecked Sendable {
             throw LaunchError.spawnFailed(String(cString: strerror(spawnResult)))
         }
         return SpawnedProcessGroup(pid: pid, outputPipes: outputPipes)
+        #endif
     }
 
     package static func launchPTY(

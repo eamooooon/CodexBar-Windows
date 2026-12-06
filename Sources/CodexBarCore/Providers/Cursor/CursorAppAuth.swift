@@ -9,7 +9,7 @@ import CSQLite3
 import FoundationNetworking
 #endif
 
-#if os(macOS) || os(Linux)
+#if os(macOS) || os(Linux) || os(Windows)
 struct CursorSessionIdentity: Equatable, Sendable {
     let subject: String?
     let email: String?
@@ -105,7 +105,7 @@ struct CursorSessionIdentity: Equatable, Sendable {
 }
 #endif
 
-#if os(macOS) || os(Linux)
+#if os(macOS) || os(Linux) || os(Windows)
 struct CursorAppAuthSession: Equatable, Sendable {
     static let persistedCookieMarker = "CodexBar Cursor.app local auth"
 
@@ -230,6 +230,11 @@ struct CursorAppAuthStore: CursorAppAuthSessionProviding {
 
         let resolvedHome = self.resolveLinuxHome(home: home, environment: environment)
         return "\(resolvedHome)/.config/Cursor/User/globalStorage/state.vscdb"
+        #elseif os(Windows)
+        _ = fileManager
+        let appData = environment["APPDATA"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let roaming = appData.isEmpty ? "\(home ?? NSHomeDirectory())\\AppData\\Roaming" : appData
+        return "\(roaming)\\Cursor\\User\\globalStorage\\state.vscdb"
         #else
         _ = home
         _ = environment
@@ -267,7 +272,12 @@ struct CursorAppAuthStore: CursorAppAuthSessionProviding {
         else {
             return nil
         }
+        #if os(Windows)
+        return try CursorAppAuthSession(
+            accessToken: CursorWindowsSafeStorage.decodeIfNeeded(accessToken, databasePath: self.dbPath))
+        #else
         return CursorAppAuthSession(accessToken: accessToken)
+        #endif
     }
 
     private func value(for key: String) throws -> String? {

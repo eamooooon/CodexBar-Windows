@@ -4,7 +4,7 @@ import FoundationNetworking
 #endif
 import SweetCookieKit
 
-#if os(macOS) || os(Linux)
+#if os(macOS) || os(Linux) || os(Windows)
 
 #if os(macOS)
 private let cursorCookieImportOrder: BrowserCookieImportOrder =
@@ -753,7 +753,7 @@ public struct CursorStatusProbe: Sendable {
     let browserCookieImportOrder: BrowserCookieImportOrder
     let urlSession: any ProviderHTTPTransport
     let sessionStore: CursorSessionStore
-    #if os(macOS) || os(Linux)
+    #if os(macOS) || os(Linux) || os(Windows)
     let appAuthStore: any CursorAppAuthSessionProviding
     #endif
     #if os(macOS)
@@ -781,7 +781,7 @@ public struct CursorStatusProbe: Sendable {
                 await sessionStore.persistAppSession(session)
             },
             conditionalMutationCoordinator: .shared)
-        #elseif os(Linux)
+        #elseif os(Linux) || os(Windows)
         self.init(
             baseURL: baseURL,
             timeout: timeout,
@@ -824,7 +824,7 @@ public struct CursorStatusProbe: Sendable {
                 await sessionStore.persistAppSession(session)
             },
             conditionalMutationCoordinator: conditionalMutationCoordinator)
-        #elseif os(Linux)
+        #elseif os(Linux) || os(Windows)
         self.init(
             baseURL: baseURL,
             timeout: timeout,
@@ -869,7 +869,7 @@ public struct CursorStatusProbe: Sendable {
         self.conditionalMutationCoordinator = conditionalMutationCoordinator
     }
 
-    #elseif !os(Linux)
+    #elseif !os(Linux) && !os(Windows)
     init(
         baseURL: URL = URL(string: "https://cursor.com")!,
         timeout: TimeInterval = 15.0,
@@ -914,7 +914,7 @@ public struct CursorStatusProbe: Sendable {
         }
     }
 
-    #if os(macOS)
+    #if os(macOS) || os(Windows)
     /// Fetch Cursor token-cost data using the same hardened session resolution as status.
     public func fetchCostReport(
         since: Date?,

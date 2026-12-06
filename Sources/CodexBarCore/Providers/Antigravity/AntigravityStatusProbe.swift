@@ -854,7 +854,7 @@ public struct AntigravityStatusProbe: Sendable {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 120
-        #if !os(Linux)
+        #if !os(Linux) && !os(Windows)
         config.waitsForConnectivity = false
         #endif
         return URLSession(configuration: config, delegate: Self.localhostDelegate, delegateQueue: nil)
@@ -1115,6 +1115,13 @@ public struct AntigravityStatusProbe: Sendable {
             return ProcessEntry(pid: Int(pid), command: command, executablePath: executablePath)
         }
         return try self.processInfos(fromEntries: entries, scope: scope)
+        #elseif os(Windows)
+        let entries = try await WindowsProcessQuery.entries(
+            imageNamePatterns: ["language_server%", "language-server%", "agy%", "antigravity%"],
+            timeout: timeout)
+        return try self.processInfos(
+            fromEntries: entries.map { ProcessEntry(pid: $0.pid, command: $0.command) },
+            scope: scope)
         #else
         let env = ProcessInfo.processInfo.environment
         let result = try await SubprocessRunner.run(

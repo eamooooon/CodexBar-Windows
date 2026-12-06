@@ -425,7 +425,7 @@ enum CostUsageClaudeCacheIO {
         defer { try? FileManager.default.removeItem(at: temporaryURL) }
         guard (try? data.write(to: temporaryURL)) != nil,
               let stamp = CostUsageClaudeFileStamp.read(at: temporaryURL),
-              rename(temporaryURL.path, url.path) == 0
+              replaceFileAtomically(temporaryURL.path, url.path) == 0
         else {
             return nil
         }

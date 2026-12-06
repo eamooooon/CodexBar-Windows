@@ -12,7 +12,7 @@ extension AntigravityStatusProbe {
     }
 
     static var localProbeSchemes: [String] {
-        #if os(Linux)
+        #if os(Linux) || os(Windows)
         // FoundationNetworking cannot trust Antigravity's self-signed TLS cert.
         // Requests remain pinned to 127.0.0.1 in makeRequest.
         ["https", "http"]
