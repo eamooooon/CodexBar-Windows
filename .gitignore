@@ -8,6 +8,8 @@ xcuserdata/
 # Build products
 .build/
 DerivedData
+Integrations/Windows/**/bin/
+Integrations/Windows/**/obj/
 
 # Bundles / artifacts
 # Main app bundle (any variation)
