@@ -1,0 +1,78 @@
+name: Windows Release
+
+on:
+  push:
+    tags:
+      - "win-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SWIFT_INSTALLER_URL: https://download.swift.org/swift-6.4.3-release/windows10/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE-windows10.exe
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content Integrations/Windows/VERSION -Raw).Trim()
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "win-v$version") {
+            throw "Tag $env:GITHUB_REF_NAME does not match Integrations/Windows/VERSION ($version)."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "9.0.x"
+
+      - name: Install Swift toolchain
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'swift-installer.exe'
+          Invoke-WebRequest $env:SWIFT_INSTALLER_URL -OutFile $installer
+          $process = Start-Process $installer -ArgumentList '/quiet', '/norestart' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Swift installer exited with $($process.ExitCode)" }
+
+      - name: Cache SwiftPM dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build/windows/checkouts
+            .build/windows/repositories
+          key: swiftpm-windows-${{ hashFiles('Package.resolved') }}
+          restore-keys: swiftpm-windows-
+
+      - name: Build and package
+        shell: pwsh
+        run: ./Integrations/Windows/Scripts/package.ps1 -Version ${{ steps.version.outputs.version }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CodexBar-Windows-${{ steps.version.outputs.version }}-x64
+          path: .build/windows-dist/CodexBar-Windows-${{ steps.version.outputs.version }}-x64.zip
+          if-no-files-found: error
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $notes = Join-Path $env:RUNNER_TEMP 'notes.md'
+          ./Integrations/Windows/Scripts/release-notes.ps1 -Version $version | Set-Content $notes -Encoding utf8
+          gh release create "win-v$version" ".build/windows-dist/CodexBar-Windows-$version-x64.zip" `
+            --title "CodexBar for Windows $version" --notes-file $notes
